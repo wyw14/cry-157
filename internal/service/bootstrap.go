@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"time"
@@ -20,6 +21,14 @@ import (
 )
 
 func Bootstrap(dataDir string, now time.Time) (*Runtime, error) {
+	return BootstrapWithContext(dataDir, now, context.Background())
+}
+
+// BootstrapWithContext is like Bootstrap but lets the caller supply the
+// coordinator's lifetime context. The lifetime is the only context that may
+// cancel an in-flight run; request contexts never reach it, so a client
+// disconnect after CreateRun can no longer halt the production line.
+func BootstrapWithContext(dataDir string, now time.Time, lifetime context.Context) (*Runtime, error) {
 	if dataDir == "" {
 		return nil, errors.New("data directory is required")
 	}
@@ -40,7 +49,7 @@ func Bootstrap(dataDir string, now time.Time) (*Runtime, error) {
 	grinderControl := grinder.NewController(now)
 	states := run.NewStateStore()
 	advancer := run.NewAdvancer(states, events)
-	coordinator := run.NewCoordinator(run.NewBuilder(catalog), states, advancer, feeder, grinderControl, events)
+	coordinator := run.NewCoordinator(run.NewBuilder(catalog), states, advancer, feeder, grinderControl, events, lifetime)
 	valve := steam.NewValve(now)
 	regulator, err := steam.NewRegulator(valve, 82, now)
 	if err != nil {

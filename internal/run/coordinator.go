@@ -22,6 +22,7 @@ type Execution struct {
 
 type Coordinator struct {
 	mu        sync.RWMutex
+	lifetime  context.Context
 	builder   *Builder
 	states    *StateStore
 	advancer  *Advancer
@@ -31,8 +32,15 @@ type Coordinator struct {
 	execution map[uuid.UUID]*Execution
 }
 
-func NewCoordinator(builder *Builder, states *StateStore, advancer *Advancer, feeder *grinder.Feeder, control *grinder.Controller, events *journal.Store) *Coordinator {
-	return &Coordinator{builder: builder, states: states, advancer: advancer, feeder: feeder, control: control, journal: events, execution: make(map[uuid.UUID]*Execution)}
+// NewCoordinator constructs a coordinator whose run background work is tied to
+// lifetime rather than to the request that started each run. Pass a context
+// whose cancellation marks service shutdown; nil falls back to
+// context.Background() so runs never die with a single HTTP request.
+func NewCoordinator(builder *Builder, states *StateStore, advancer *Advancer, feeder *grinder.Feeder, control *grinder.Controller, events *journal.Store, lifetime context.Context) *Coordinator {
+	if lifetime == nil {
+		lifetime = context.Background()
+	}
+	return &Coordinator{lifetime: lifetime, builder: builder, states: states, advancer: advancer, feeder: feeder, control: control, journal: events, execution: make(map[uuid.UUID]*Execution)}
 }
 
 func (c *Coordinator) Start(requestContext context.Context, formulaID string, mass float64, now time.Time) (model.Run, error) {
@@ -43,7 +51,12 @@ func (c *Coordinator) Start(requestContext context.Context, formulaID string, ma
 	if err = c.states.Add(built.Run); err != nil {
 		return model.Run{}, err
 	}
-	runContext, cancel := context.WithCancel(requestContext)
+	// The run's background work outlives the HTTP request that created it. A
+	// client disconnect cancels requestContext, so deriving the worker context
+	// from it would stop the grinder and strand the run in "grinding" with no
+	// way for another client to resume it. Use the coordinator's own lifetime
+	// context instead, and stop the worker explicitly when the run ends.
+	runContext, cancel := context.WithCancel(c.lifetime)
 	worker := grinder.NewWorker(c.control)
 	if err = worker.Start(runContext, 5*time.Millisecond); err != nil {
 		cancel()

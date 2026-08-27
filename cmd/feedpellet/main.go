@@ -18,7 +18,11 @@ func main() {
 	address := flag.String("addr", "127.0.0.1:21257", "")
 	dataDir := flag.String("data", "./data", "")
 	flag.Parse()
-	runtime, err := service.Bootstrap(*dataDir, time.Now())
+	// The lifetime context governs background run work. It is cancelled only on
+	// shutdown so that client disconnects after CreateRun never halt the line.
+	lifetimeCtx, lifetimeCancel := context.WithCancel(context.Background())
+	defer lifetimeCancel()
+	runtime, err := service.BootstrapWithContext(*dataDir, time.Now(), lifetimeCtx)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -33,6 +37,8 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = server.Shutdown(ctx)
+		// Stop background run work after the server has drained its requests.
+		lifetimeCancel()
 	}()
 	log.Printf("FeedPellet listening on %s", *address)
 	if err = server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
