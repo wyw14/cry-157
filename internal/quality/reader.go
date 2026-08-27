@@ -14,27 +14,25 @@ import (
 
 type Reader struct {
 	scanner *bufio.Scanner
-	scratch []byte
 }
 
 func NewReader(input io.Reader) *Reader {
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 4096), 256*1024)
-	return &Reader{scanner: scanner, scratch: make([]byte, 0, 256*1024)}
+	return &Reader{scanner: scanner}
 }
 
+// NextRaw returns the next analyzer record as an independently allocated byte
+// slice. The returned slice must not be reused across calls: each record gets
+// its own buffer so that earlier samples keep their original content even after
+// later records are read. Previously the reader returned a shared scratch buffer
+// that was overwritten on every call, which made early samples reflect the
+// content of later uploads.
 func (r *Reader) NextRaw() ([]byte, bool) {
 	if !r.scanner.Scan() {
 		return nil, false
 	}
-	raw := r.scanner.Bytes()
-	if cap(r.scratch) < len(raw) {
-		r.scratch = make([]byte, len(raw))
-	} else {
-		r.scratch = r.scratch[:len(raw)]
-	}
-	copy(r.scratch, raw)
-	return r.scratch, true
+	return append([]byte(nil), r.scanner.Bytes()...), true
 }
 
 func (r *Reader) Err() error {
