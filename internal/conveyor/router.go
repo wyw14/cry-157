@@ -28,14 +28,19 @@ func (l *LineLocks) Feed(afterFirst func(), action func()) {
 	l.withLocks(afterFirst, action)
 }
 
+// RecoverJam mirrors the grinder→conveyor lock order used by Feed and
+// Emergency. Acquiring conveyorMu before grinderMu here would invert that
+// order and deadlock against any concurrent Feed/Emergency operation — which
+// is exactly what happens when the grinder and the elevating conveyor report
+// jams at the same time and recovery runs against an emergency stop.
 func (l *LineLocks) RecoverJam(afterFirst func(), action func()) {
-	l.conveyorMu.Lock()
-	defer l.conveyorMu.Unlock()
+	l.grinderMu.Lock()
+	defer l.grinderMu.Unlock()
 	if afterFirst != nil {
 		afterFirst()
 	}
-	l.grinderMu.Lock()
-	defer l.grinderMu.Unlock()
+	l.conveyorMu.Lock()
+	defer l.conveyorMu.Unlock()
 	if action != nil {
 		action()
 	}
