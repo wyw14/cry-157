@@ -15,6 +15,15 @@ type RejectEvent struct {
 	Sensor string
 }
 
+// Sensor fans oversize reject readings out to subscribers via Events.
+//
+// Shutdown contract: callers stop the sensor with Stop, never by closing the
+// events channel. Stop closes the dedicated stop channel and is guarded by
+// sync.Once, so it is safe to call concurrently with Publish or repeatedly.
+// Publish checks the stopped state before and during the send, returning
+// ErrSensorStopped once Stop has been called, so it never sends on a closed
+// channel even when a batch shuts down the screen at the same instant a reject
+// reading arrives.
 type Sensor struct {
 	mu      sync.RWMutex
 	code    string

@@ -52,7 +52,14 @@ func (c *Controller) Shutdown() {
 	cancel, done := c.cancel, c.done
 	c.cancel = nil
 	c.mu.Unlock()
-	close(c.sensor.events)
+	// Stop the sensor first so concurrent Publish callers observe the stopped
+	// state and return ErrSensorStopped instead of sending on the events
+	// channel. Closing the events channel directly here would race with
+	// in-flight Publish calls and panic with "send on closed channel" when a
+	// batch ends at the same moment the oversize reject sensor reports. The
+	// sensor's own Stop is guarded by sync.Once, so it is safe to call even if
+	// the controller is started and shut down repeatedly.
+	c.sensor.Stop()
 	if cancel != nil {
 		cancel()
 		<-done
