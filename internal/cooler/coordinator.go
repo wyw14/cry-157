@@ -24,7 +24,12 @@ func (c *Coordinator) Process(ctx context.Context, zoneCodes []string, inlet flo
 	var failures []error
 	for _, code := range zoneCodes {
 		code := code
+		// Add must happen before the goroutine starts, otherwise Wait can run
+		// before any worker registers and return while the dampers have not
+		// yet begun to move.
+		wg.Add(1)
 		go func() {
+			defer wg.Done()
 			if c.startGate != nil {
 				select {
 				case <-ctx.Done():
@@ -32,8 +37,6 @@ func (c *Coordinator) Process(ctx context.Context, zoneCodes []string, inlet flo
 				case <-c.startGate:
 				}
 			}
-			wg.Add(1)
-			defer wg.Done()
 			if err := c.worker.Cool(ctx, code, inlet); err != nil {
 				mu.Lock()
 				failures = append(failures, err)
